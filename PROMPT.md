@@ -6,19 +6,32 @@
 
 ## Role & goal
 
-You are a senior front-end engineer and product designer. Build a **complete, polished, production-quality single-file web app** called **Cookie Jar**, a personal vault of hard-won victories.
+You are a senior front-end engineer **and** an illustrator and motion designer. Build a **complete, polished, production-quality single-file web app** called **Cookie Jar**, a personal vault of hard-won victories.
 
-**The concept:** the "Cookie Jar" is a mental resilience technique popularized by David Goggins. You keep a mental (here, digital) jar of every obstacle you've overcome. When you're exhausted, doubting yourself, or want to quit, you reach into the jar and pull out a "cookie", a reminder of what you've already proven you can survive. That cookie becomes fuel to keep going.
+**The concept:** you keep a jar of every obstacle you've overcome. Each victory is a "cookie". When you're exhausted, doubting yourself, or want to quit, you reach into the jar and pull one out: a reminder of what you've already proven you can survive. That cookie becomes fuel to keep going.
 
-The app must make **adding** a cookie fast and **reaching in** for one powerful.
+The app must make **adding** a cookie fast and **reaching in** for one powerful. The **jar itself is the hero**: its art and animation must be meticulously crafted, at the quality of a premium illustrated app.
+
+**Copy rule:** the app never names, quotes, or references any real person, author, athlete, or book. All copy is original.
 
 ## Hard technical constraints
 
 - **One file: `index.html`**, with all CSS in a `<style>` tag and all JS in a `<script>` tag. Use vanilla JS (ES2020+) only: no frameworks, no build step, no CDN, no external fonts, images or network requests of any kind. It must work offline when opened straight from disk (`file://`).
-- Draw every graphic (jar, cookies, icons) with **inline SVG and/or CSS**.
-- Persist data in **`localStorage`** under the key `cookieJar.v1`, stored as `{ version: 1, cookies: [...] }`. Wrap every read and write in try/catch. If the stored data is corrupt, don't crash: show a toast and start empty, and keep the bad raw string under `cookieJar.v1.corrupt`.
+- Draw every graphic (jar, cookies, icons) with **inline SVG and/or CSS**. Raster images are not allowed.
+- Persist data in **`localStorage`** under the key `cookieJar.v1`, stored as `{ version: 1, settings: {...}, cookies: [...] }`. Wrap every read and write in try/catch. If the stored data is corrupt, don't crash: show a toast and start empty, and keep the bad raw string under `cookieJar.v1.corrupt`.
 - No `alert()` / `confirm()` / `prompt()`. Use in-app dialogs and toasts.
 - The console must stay clean: no errors or warnings.
+
+## Settings
+
+```js
+settings: {
+  birthday: "1998-03-27",   // default value; editable in the settings menu
+  lastExportAt: number | null
+}
+```
+
+The birthday drives every age-based calculation. If the user changes it, every age-based cookie recalculates automatically, because derived dates are **never stored**. They are always computed from the birthday at render time.
 
 ## Data model: one "cookie"
 
@@ -26,7 +39,7 @@ The app must make **adding** a cookie fast and **reaching in** for one powerful.
 {
   id: string,          // crypto.randomUUID(), with a fallback
   obstacle: string,    // REQUIRED: the obstacle I overcame, in my own words (multi-line)
-  date: "YYYY-MM-DD",  // defaults to today and can be edited (many cookies are past wins)
+  when: When,          // see "Flexible dates" below
   category: string,    // one tag
   quote: string,       // OPTIONAL: words from someone else, e.g. a grateful message from a patient
   quoteFrom: string,   // OPTIONAL: who said it, e.g. "Patient, 72", "Mom", "Coach"
@@ -35,83 +48,180 @@ The app must make **adding** a cookie fast and **reaching in** for one powerful.
 }
 ```
 
-**Categories:** the presets are `Patients`, `Body`, `Mind`, `Work`, `Study`, `Life`. Each one has a distinct cookie colour or tint that stays legible on dark backgrounds. The category input also accepts a **custom category**: a free-text option (for example a "+ New category" chip) that is saved and then offered as a chip from then on. Derive the list of custom categories from the existing cookies; don't keep a separate store for it.
+### Flexible dates (`When`)
+
+Many cookies are past wins that don't have an exact date. Support three kinds:
+
+```js
+// 1. Exact day
+{ kind: "day",  date: "2024-03-14" }
+
+// 2. Year, or a range of years
+{ kind: "year", from: 2015, to: 2017 }          // `to` is optional; omit it for a single year
+
+// 3. Age period, calculated from the birthday
+{ kind: "age",  from: { years: 0, months: 10 },
+                to:   { years: 5, months: 0 } }  // `to` is optional; omit it for a single age
+```
+
+**Age math:** the date at age *Y years M months* = birthday + Y years + M months, using local time. If the day doesn't exist in the target month (e.g. the 31st), clamp it to the month's last day. With birthday **27 Mar 1998**:
+- `from 10 months` → **27 Jan 1999**
+- `to 5 years` → **27 Mar 2003**
+
+Write one pure helper, `resolveWhen(when, birthday) → { start: Date, end: Date, label, ageLabel }`, and use it everywhere: sorting, display, "how long ago", the reveal card, and validation.
+
+**Display formats** (show both the calendar time and my age at the time):
+| kind | Main label | Age label |
+|---|---|---|
+| day | `14 MAR 2024` | `age 25` |
+| year | `2015` or `2015 – 2017` | `age 16–19` |
+| age | `JAN 1999 – MAR 2003` | `age 10 mo – 5 yrs` |
+| age (single) | `MAR 2005` | `age 7` |
+
+Format ages naturally: `10 mo`, `1 yr 4 mo`, `5 yrs`. "How long ago" is measured from the period's **end**, e.g. "21 years ago".
+
+**Input UI** inside the add/edit sheet: a segmented control **[ Exact day | Year | Age ]**.
+- **Exact day:** a date input that defaults to today.
+- **Year:** a "From" year input and an optional "To" year input (number inputs or steppers).
+- **Age:** "From" is a number plus a **months / years** unit toggle. "To" is optional and works the same way. There's a "+ Add end" link to make it a range.
+- Below the inputs, show a **live preview line** that resolves the entry as you type, e.g. *"Jan 1999 – Mar 2003 · you were 10 months to 5 years old."*
+- **Validation** is shown inline: the end can't be before the start, no date can be before the birthday or in the future, and the age fields must be whole numbers with months from 0 to 11 (or let months exceed 11 and normalize them).
+
+**Sorting** for the list and the jar order uses the resolved `start`, with `createdAt` as the tie-breaker.
+
+**Categories:** the presets are `Patients`, `Body`, `Mind`, `Work`, `Study`, `Life`. Each one has a distinct cookie dough tint that stays legible on dark backgrounds. The category input also accepts a **custom category**: a "+ New" chip that saves the new category and then offers it as a chip from then on. Derive the list of custom categories from the existing cookies.
+
+## The jar: art direction (most important section)
+
+Treat the jar as a crafted illustration, not a UI widget. Build it as one layered `<svg>` with a fixed `viewBox` (e.g. `0 0 400 520`) so it's crisp at any device pixel ratio.
+
+### Glass jar construction (back to front)
+1. **Ambient scene:** a soft, warm radial glow behind the jar (amber at ~8% opacity) and a **contact shadow**: a blurred ellipse under the base that is darker at its centre.
+2. **Back glass wall:** the inner back surface, slightly darker and tinted, with a faint vertical reflection so the jar reads as round, not flat.
+3. **Cookie pile:** clipped to the jar's interior path (see below).
+4. **Front glass:** the classic apothecary/mason-jar silhouette, with rounded shoulders, a short neck with **2–3 screw-thread ridges**, a straight body, and softly rounded bottom corners. Draw it with:
+   - **Fresnel edge darkening:** the edges are more opaque and tinted than the centre (a horizontal linearGradient on the fill, from ~22% opacity at the edges to ~4% at the centre).
+   - **A primary specular highlight:** a tall, narrow, curved streak on the left third, white fading to transparent along its length.
+   - **A secondary highlight:** a thin rim light along the right edge, plus small bright glints on the shoulder curves.
+   - **A thick glass base:** a heavier band at the bottom with a lens-like ellipse and a subtle warm caustic where light passes through.
+   - A very slight green-grey glass tint, and a hairline outer stroke so the silhouette stays readable on near-black.
+   - Cookies seen through the glass are subtly dimmed and desaturated by the front glass layer.
+5. **Lid:** a dark brushed-metal screw lid (gunmetal, with a hint of warm bronze) with vertical **knurling ridges** on the band (a repeated fine-line pattern), a bevelled top edge with its own specular arc, and a thin shadow cast onto the glass neck.
+
+### Cookies
+Each cookie is generated **procedurally and deterministically from its id** (use a seeded PRNG such as mulberry32 seeded from a hash of the id), so every cookie is unique but identical on every reload:
+- **Shape:** an organic, slightly irregular outline: 14–18 points around a circle, with the radius perturbed ±6%, smoothed into a closed Catmull-Rom/Bézier path. Size varies ±12%.
+- **Baking:** a radial gradient with a paler, golden centre and darker, browned edges. Add a thin, darker rim stroke, and tint it by category: the same "baked" family with a shifted hue.
+- **Surface:** 2–4 subtle **crack lines** (short, slightly curved, low-contrast) and a few tiny speckles or crumbs.
+- **Chocolate chunks:** 3–7 irregular polygon chunks in deep brown/near-black, each with a tiny highlight on one edge so they look glossy. A few sit partly off the edge.
+- **Perspective:** cookies in a jar lie at different angles, so render each one with a seeded tilt (`scaleY` between 0.35 and 1.0) plus a rotation. Disc-like cookies seen edge-on get a visible **thickness band** (a darker side strip below the top face).
+- **Self-shadow:** a soft dark offset shape under each cookie, so the pile has depth.
+- Build each cookie once as a `<symbol>` or cached `<g>` and reuse it, for performance.
+
+### The pile (stacking)
+- Compute positions with a small **deterministic drop simulation**. Process cookies in jar order. For each one, pick a seeded x within the interior, "drop" it from the top, and settle it where it first rests on the floor or on previously placed cookies (use circle or ellipse collision, and roll it slightly toward the lower side, like gravel settling). The result should look like a natural heap that's higher in the middle and fills toward the shoulders. It must **never** look like a grid.
+- Above roughly 80 cookies the jar is visually full. Keep the jar looking full, and let the counter carry the real number.
+- **Empty jar:** a few tiny crumbs on the bottom, so it looks waiting, not broken.
+- When cookies are deleted or the order changes, the remaining cookies **re-settle** with a short animated fall into their new positions.
+
+### Animation: physical, deliberate, never cheesy
+Use `requestAnimationFrame` with real gravity integration where physics is involved. Animate only `transform` and `opacity`, and keep it at 60 fps.
+
+- **Banking a cookie (after Save):**
+  1. The lid **unscrews**: it rotates a few degrees back and forth and rises about 40px with a slight tilt (~250 ms).
+  2. The new cookie appears above the jar mouth, rotating slowly, and **falls under gravity** through the neck to its computed resting spot.
+  3. **Impact:** it does 1–2 small, damped bounces with a slight rotational wobble. Neighbouring cookies **nudge** 1–2px and settle back, and a few **crumb particles** puff outward and fade.
+  4. The whole jar does a tiny **1° wobble** and settles, like something heavy just landed in it.
+  5. The lid drops back and **screws shut** with a small settle.
+  6. The counter **rolls** up to the new number (an odometer-style digit roll).
+- **Reaching in:**
+  1. The lid lifts off and tilts aside.
+  2. A randomly chosen cookie in the pile **glows** (a warm amber halo, ~300 ms).
+  3. That cookie **rises out** of the jar mouth with a slight spin while the cookies under it settle into the gap.
+  4. It then morphs (FLIP-style scale and translate) into the **full-screen reveal card**.
+  5. On close, the card shrinks back into the cookie, which drops back into the jar to its place, and the lid closes.
+- **Idle life (very subtle):** a slow light sweep across the glass highlight about every 10 s, and a gentle "breathing" of the warm glow. On pointer devices, the highlight shifts a few px with cursor position (a fake parallax). On hover or focus the lid lifts 2px.
+- **`prefers-reduced-motion`:** replace every fall, wobble and particle with short opacity cross-fades. The cookie simply appears in place.
+
+### Art QA loop
+If you can render the page (e.g. with a headless browser), take screenshots of the jar with **0, 1, 7, 30 and 90 cookies** at 390px and 1440px widths. Critique the screenshots like an art director: silhouette, glass realism, highlight placement, how natural the pile is, and cookie variety. Refine the art until it looks like a premium illustration. Don't stop at "works".
 
 ## Screens & features
 
-### 1. Main screen: the jar
-- The header shows the app name **COOKIE JAR** in bold condensed uppercase, with a live counter such as **"23 COOKIES"**.
-- The centre of the screen is a large, beautifully drawn **glass jar** (SVG): a translucent glass body with a subtle highlight or reflection, and a dark metal lid.
-- The jar **fills visibly with cookies**. Each cookie is a small SVG disc with chocolate chips and a slight per-cookie rotation, tinted by its category. Pile them from the bottom up in a natural-looking heap. Each cookie's position must be **deterministic, seeded from its id**, so the pile looks the same after a reload. Above about 80 cookies, keep the jar looking full and let the counter carry the real number.
-- **Adding a cookie animates it**: it drops in from above the jar (or from the lid), bounces softly, and settles into the pile.
-- Tapping the jar triggers **"Reach into the jar"** (see 3). Show a hint under the jar: *"Tap the jar when you need it."*
-- **Empty state:** an empty jar, plus a short original explanation of the technique (2–3 lines) and a prominent call to add the first cookie. Do **not** seed fake data.
+### 1. Main screen
+- The header shows **COOKIE JAR** in bold condensed uppercase and a live, odometer-style counter (**"23 COOKIES"**), plus a settings button.
+- The jar sits in the centre and is large: about 60–70% of the viewport height on mobile.
+- The jar is a `<button>`, and tapping it triggers **Reach in**. Show a hint under it: *"Tap the jar when you need it."* There's also a secondary **"All cookies"** button.
+- **Empty state:** the empty jar, a short original explanation (2–3 lines, no names), and a prominent call to add the first cookie. Do **not** seed fake data.
 
 ### 2. The **+ button**: add a cookie (core feature)
-- A large, always-visible **floating action button** in the bottom-right corner, in the amber accent colour, with a "+" icon and `aria-label="Add a cookie"`.
+- A large, always-visible **floating action button** in the bottom-right corner, in the amber accent colour, with a "+" icon and `aria-label="Add a cookie"`. It respects safe-area insets.
 - It opens a bottom sheet on mobile (a centred modal on desktop) titled **"BANK A COOKIE"** with these fields:
-  1. **What did you overcome?** A required textarea that autofocuses and auto-grows. The placeholder is in an original gritty tone, for example *"The thing that tried to break you, and didn't."*
-  2. **Date**: a date input, defaulting to today.
-  3. **Category**: tappable chips (the presets plus custom ones, and a "+ New" chip).
-  4. **Words that stuck with you (optional)**: a collapsible section with a `quote` textarea and a `quoteFrom` input. The helper text reads *"A thank-you from a patient, something someone said, proof it mattered."*
+  1. **What did you overcome?** A required textarea that autofocuses and auto-grows. The placeholder is in an original gritty tone, e.g. *"The thing that tried to break you, and didn't."*
+  2. **When:** the Exact day / Year / Age control described above, with its live preview.
+  3. **Category:** chips (the presets plus custom ones, and a "+ New" chip).
+  4. **Words that stuck with you (optional):** a collapsible section with a `quote` textarea and a `quoteFrom` input. The helper text reads *"A thank-you from a patient, something someone said, proof it mattered."*
 - Buttons: **Save to jar** (primary) and **Cancel**. `Ctrl/Cmd+Enter` saves and `Esc` cancels.
-- On save, close the sheet, play the drop-in animation, bump the counter, and show a toast: *"Banked. That's yours forever."*
-- Validation: you can't save if the obstacle field is blank, and the error appears inline (not as an alert).
+- On save, close the sheet, run the full banking animation, and show a toast: *"Banked. That's yours forever."*
+- Validation errors appear inline (never as alerts).
 
-### 3. Reach into the jar
-- Triggered by tapping the jar, the **"Reach in"** button, or the `R` key.
-- Animation: the lid lifts or tilts and a cookie rises out, then a **full-screen reveal card** takes over the dark screen:
-  - The date (formatted, e.g. "14 MAR 2024"), the category chip, and how long ago it was ("2 years ago").
-  - **The obstacle text, large and readable.**
+### 3. Reach into the jar: the reveal card
+- Triggered by tapping the jar, the **"Reach in"** button, or the `R` key, using the reach-in animation above.
+- The full-screen card sits on a dark, grainy backdrop and shows:
+  - The main date label, the age label (e.g. "age 10 mo – 5 yrs"), "how long ago", and the category chip.
+  - **The obstacle text, large (22–28px) and readable.**
   - If a quote exists, it appears below in large italic with a thin amber rule, followed by "— quoteFrom".
-  - A small closing line in an original voice, picked at random from about 8 lines you write yourself. For example: *"You already survived this. You can survive today."* Do **not** quote real people.
-- Buttons: **Another one** (picks a different random cookie and never repeats the previous one when 2 or more exist), **Edit**, and **Back to work** (closes the card).
+  - A small closing line picked at random from about 10 lines you write yourself, e.g. *"You already survived this. You can survive today."*
+- Buttons: **Another one** (never repeats the previous cookie when 2 or more exist; it plays a quick swap animation), **Edit**, and **Back to work**.
 - With 0 cookies, show a firm but kind message and an "Add your first cookie" button instead.
 
 ### 4. Browse, search, edit, delete
-- A **"All cookies"** button opens a full-height panel (or a slide-over on desktop) that lists every cookie as a card: date, category chip, a 3-line clamp of the obstacle, and a quote indicator if one exists.
+- **"All cookies"** opens a full-height panel (a slide-over on desktop) listing every cookie as a card: a mini rendering of that cookie's own procedural art, the date and age labels, the category chip, a 3-line clamp of the obstacle, and a quote indicator.
 - **Search** across the obstacle, quote, quoteFrom and category, case-insensitive and debounced. The `/` key focuses search.
-- **Filter** by category chips (multi-select), and **sort** by newest, oldest, or random.
-- Tapping a card opens it in the same reveal card as section 3.
-- **Edit** reuses the add sheet, pre-filled, titled "EDIT COOKIE".
-- **Delete** opens an in-app confirm dialog. After deleting, show an **undo toast** for about 6 seconds.
+- **Filter** by category chips (multi-select), and **sort** by newest, oldest, or random (using the resolved start date).
+- Tapping a card opens the reveal card.
+- **Edit** reuses the add sheet, pre-filled (including the date kind), titled "EDIT COOKIE".
+- **Delete** opens an in-app confirm dialog. After deleting, the pile re-settles, and an **undo toast** appears for about 6 seconds.
 - Results count: "Showing 7 of 23".
 
-### 5. Backup: export & import
-- In a small settings menu (a gear or "⋯" in the header):
-  - **Export backup** downloads `cookie-jar-backup-YYYY-MM-DD.json` with `{ app: "cookie-jar", version: 1, exportedAt, cookies }`.
-  - **Import backup** uses a file picker. Validate the shape and each cookie's fields, and skip invalid entries. **Merge by id**, so imports never duplicate: when ids collide, the newer `updatedAt` wins. Before writing anything, show a summary such as "Import 40 cookies (12 new, 3 updated, 1 skipped)?"
+### 5. Settings, backup & data
+- Opened from the gear in the header:
+  - **Birthday:** a date input (default `1998-03-27`) with a note that age-based cookies recalculate from it.
+  - **Export backup** downloads `cookie-jar-backup-YYYY-MM-DD.json` with `{ app: "cookie-jar", version: 1, exportedAt, settings, cookies }`.
+  - **Import backup** uses a file picker. Validate the shape and each cookie's fields, including every `when` kind, and skip invalid entries. **Merge by id**: when ids collide, the newer `updatedAt` wins. Before writing anything, show a summary such as "Import 40 cookies (12 new, 3 updated, 1 skipped)?" Also ask whether to apply the backup's birthday if it differs.
   - **Erase everything** is a danger action behind a confirm dialog that requires typing `ERASE`.
-  - The menu shows a note that data lives only on this device and browser, and nudges the user to export regularly. It also shows the date of the last export, stored in localStorage.
+  - The menu shows a note that data lives only on this device and browser, and nudges the user to export. It also shows the last export date.
+  - A list of keyboard shortcuts.
 
 ## Visual design: dark & gritty
 
-- **Palette:** background `#0a0a0a`, surfaces `#141414` / `#1c1c1c`, borders `#2a2a2a`, text `#f2efe9`, muted text `#9a958c`, **accent amber `#f5a524`** (used sparingly: the FAB, primary buttons, highlights), danger `#e5484d`. Use warm, baked category tints, e.g. Patients = honey, Body = deep red-brown, Mind = slate blue-grey, Work = steel, Study = olive, Life = terracotta. They must stay distinguishable.
-- **Type:** headings in a condensed heavy system stack (`"Impact", "Haettenschweiler", "Arial Narrow Bold", "Oswald", sans-serif`), uppercase with slight letter-spacing. Body text in `system-ui`. Reveal-card text at 22–28px.
-- **Texture:** a very subtle film grain or noise overlay (an inline SVG `feTurbulence` filter or a CSS gradient trick) at low opacity across the background. Keep a faint warm glow behind the jar.
-- **Tone of copy:** direct, earned, no-nonsense. It encourages and never sounds cutesy. No emoji spam (one or two tasteful ones at most). All copy is **original**: don't use quotes or catchphrases from real people.
-- **Motion:** smooth, physical-feeling, 150–600 ms with ease-out or spring-like curves. **Respect `prefers-reduced-motion`**: replace drops and lid animations with simple fades.
-- **Responsive:** mobile-first, perfect at 360px wide, and it scales up nicely to desktop (the jar stays centred, at a max content width of about 720px). Respect safe-area insets so the FAB clears the iPhone home bar.
+- **Palette:** background `#0a0a0a`, surfaces `#141414` / `#1c1c1c`, borders `#2a2a2a`, text `#f2efe9`, muted text `#9a958c`, **accent amber `#f5a524`** (used sparingly: the FAB, primary buttons, highlights), danger `#e5484d`. Use baked category dough tints, e.g. Patients = honey gold, Body = deep caramel, Mind = toasted oat with a cool cast, Work = dark rye, Study = matcha-shortbread, Life = terracotta gingerbread. They must stay distinguishable but all look like real cookies.
+- **Type:** headings in a condensed heavy system stack (`"Impact", "Haettenschweiler", "Arial Narrow Bold", "Oswald", sans-serif`), uppercase with slight letter-spacing. Body text in `system-ui`.
+- **Texture:** a very subtle film-grain overlay (an inline SVG `feTurbulence` filter) at low opacity across the background.
+- **Tone of copy:** direct, earned, no-nonsense. It encourages and never sounds cutesy. Use one or two tasteful emoji at most. **No real names or quotes.**
+- **Responsive:** mobile-first, perfect at 360px wide, and it scales up nicely to desktop (centred, max content width of about 720px).
 
 ## Accessibility & quality bar
 
 - Full keyboard support. Dialogs trap focus and return it to the trigger when they close. Visible focus rings in amber.
-- Semantic HTML, ARIA labels on icon buttons, and the jar is a `<button>` with a descriptive label ("Reach into the jar: 23 cookies").
+- Semantic HTML and ARIA labels. The jar button's label reads "Reach into the jar: 23 cookies". Decorative SVG is `aria-hidden`.
 - WCAG AA contrast for all text. Touch targets are at least 44px.
-- Keyboard shortcuts: `N` = new cookie, `R` = reach in, `/` = search, `Esc` = close. They are disabled while typing in an input. List them in the settings menu.
-- Dates are handled in **local time** (no off-by-one-day UTC bugs).
-- Escape or safely render all user text; never use `innerHTML` with user content.
-- Write the code cleanly and organize it into clear sections (state, storage, rendering, jar drawing, dialogs, import/export, events), with brief comments.
+- Keyboard shortcuts: `N` = new cookie, `R` = reach in, `/` = search, `Esc` = close. They are disabled while typing.
+- All dates are handled in **local time**, with no off-by-one-day UTC bugs. Never parse `"YYYY-MM-DD"` with `new Date(string)`; split the string and construct the date from its parts.
+- Never use `innerHTML` with user content.
+- Write the code cleanly and organize it into sections (state, storage, date/age math, cookie art generator, pile simulation, jar animation, dialogs, import/export, events), with brief comments.
 
 ## Acceptance checklist (verify before finishing)
 
 1. Opening `index.html` from disk with no network works, with zero console errors.
-2. **+** → type an obstacle → Save makes the cookie animate into the jar and the counter increments. It survives a reload, in the same position in the pile.
-3. A cookie with a patient quote shows the quote beautifully on the reveal card.
-4. Tapping the jar shows a random cookie, and "Another one" never repeats back to back.
-5. Search, category filters, edit, delete and undo all work.
-6. Export → Erase → Import restores everything exactly, and importing twice creates no duplicates.
-7. It looks great at 360px and at 1440px, and reduced-motion mode has no movement-heavy animation.
-8. Custom categories can be created and reused.
+2. **+** → type an obstacle → Save plays the full banking animation, and the counter rolls up. After a reload the cookie sits in the same spot and looks identical.
+3. An **Age** cookie from 10 months to 5 years, with birthday 27 Mar 1998, shows **"JAN 1999 – MAR 2003 · age 10 mo – 5 yrs"**, sorts by Jan 1999, and recalculates when the birthday changes.
+4. A **Year** cookie (2015–2017) and an **Exact day** cookie both display and sort correctly alongside it.
+5. A cookie with a patient quote shows the quote beautifully on the reveal card.
+6. Reach in plays the glow, rise and morph sequence, and "Another one" never repeats back to back.
+7. Search, filters, edit (including changing the date kind), delete with re-settle, and undo all work.
+8. Export → Erase → Import restores everything exactly, and importing twice creates no duplicates.
+9. The jar art passes the art QA loop at 0, 1, 7, 30 and 90 cookies. Reduced-motion mode has no movement-heavy animation.
+10. No real person is named or quoted anywhere in the app.
 
 Deliver the complete `index.html`, with no placeholders, TODOs, or "rest of the code here".
