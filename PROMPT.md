@@ -17,8 +17,9 @@ The app must make **adding** a cookie fast and **reaching in** for one powerful.
 ## Hard technical constraints
 
 - **One file: `index.html`**, with all CSS in a `<style>` tag and all JS in a `<script>` tag. Use vanilla JS (ES2020+) only: no frameworks, no build step, no CDN, no external fonts, images or network requests of any kind. It must work offline when opened straight from disk (`file://`).
-- Draw every graphic (jar, cookies, icons) with **inline SVG and/or CSS**. Raster images are not allowed.
-- Persist data in **`localStorage`** under the key `cookieJar.v1`, stored as `{ version: 1, settings: {...}, cookies: [...] }`. Wrap every read and write in try/catch. If the stored data is corrupt, don't crash: show a toast and start empty, and keep the bad raw string under `cookieJar.v1.corrupt`.
+- Draw every graphic (jar, cookies, icons) with **inline SVG and/or CSS**. Raster images are not allowed in the app's own art. The only raster images are the user's photos.
+- Persist cookie text and settings in **`localStorage`** under the key `cookieJar.v1`, stored as `{ version: 1, settings: {...}, cookies: [...] }`. Wrap every read and write in try/catch. If the stored data is corrupt, don't crash: show a toast and start empty, and keep the bad raw string under `cookieJar.v1.corrupt`.
+- Persist **photos in IndexedDB** (database `cookieJar`, object store `photos`, keyed by cookie id), because localStorage is too small for images. If IndexedDB is unavailable, keep photos in memory for the session and show a one-time warning that photos won't persist.
 - No `alert()` / `confirm()` / `prompt()`. Use in-app dialogs and toasts.
 - The console must stay clean: no errors or warnings.
 
@@ -43,6 +44,7 @@ The birthday drives every age-based calculation. If the user changes it, every a
   category: string,    // one tag
   quote: string,       // OPTIONAL: words from someone else, e.g. a grateful message from a patient
   quoteFrom: string,   // OPTIONAL: who said it, e.g. "Patient, 72", "Mom", "Coach"
+  hasPhoto: boolean,   // OPTIONAL: true when a photo exists in IndexedDB under this id
   createdAt: number,   // epoch ms
   updatedAt: number
 }
@@ -88,6 +90,15 @@ Format ages naturally: `10 mo`, `1 yr 4 mo`, `5 yrs`. "How long ago" is measured
 - **Validation** is shown inline: the end can't be before the start, no date can be before the birthday or in the future, and the age fields must be whole numbers with months from 0 to 11 (or let months exceed 11 and normalize them).
 
 **Sorting** for the list and the jar order uses the resolved `start`, with `createdAt` as the tie-breaker.
+
+### Photo (optional, one per cookie)
+
+A cookie can carry one photo: a thank-you card, a finish line, a hospital bracelet, a before/after.
+
+- **Adding:** a "📷 Add photo" tile in the add/edit sheet uses `<input type="file" accept="image/*">`, which on phones offers the camera or the library. Show a preview with **Replace** and **Remove** actions.
+- **Processing (client-side, before saving):** decode with `createImageBitmap(file, { imageOrientation: "from-image" })` (falling back to an `<img>`), so phone photos are never sideways. Downscale to **max 1600px** on the long edge and encode as **WebP at 0.82** (JPEG if WebP isn't supported). Also generate a **thumbnail at 320px**. Store `{ id, full: Blob, thumb: Blob, width, height, type }`. Reject files that aren't images and show a friendly inline error. Show a small spinner while processing.
+- **Storage hygiene:** deleting a cookie deletes its photo, but only after the undo window expires (undo restores both). Erase everything clears the photo store too. Call `navigator.storage.persist()` once after the first photo is saved. Settings shows storage used via `navigator.storage.estimate()`.
+- Revoke every `URL.createObjectURL` when its view closes, so memory doesn't leak.
 
 **Categories:** the presets are `Patients`, `Body`, `Mind`, `Work`, `Study`, `Life`. Each one has a distinct cookie dough tint that stays legible on dark backgrounds. The category input also accepts a **custom category**: a "+ New" chip that saves the new category and then offers it as a chip from then on. Derive the list of custom categories from the existing cookies.
 
@@ -161,6 +172,7 @@ If you can render the page (e.g. with a headless browser), take screenshots of t
   2. **When:** the Exact day / Year / Age control described above, with its live preview.
   3. **Category:** chips (the presets plus custom ones, and a "+ New" chip).
   4. **Words that stuck with you (optional):** a collapsible section with a `quote` textarea and a `quoteFrom` input. The helper text reads *"A thank-you from a patient, something someone said, proof it mattered."*
+  5. **Photo (optional):** the add-photo tile with its preview, as described under "Photo".
 - Buttons: **Save to jar** (primary) and **Cancel**. `Ctrl/Cmd+Enter` saves and `Esc` cancels.
 - On save, close the sheet, run the full banking animation, and show a toast: *"Banked. That's yours forever."*
 - Validation errors appear inline (never as alerts).
@@ -171,12 +183,13 @@ If you can render the page (e.g. with a headless browser), take screenshots of t
   - The main date label, the age label (e.g. "age 10 mo – 5 yrs"), "how long ago", and the category chip.
   - **The obstacle text, large (22–28px) and readable.**
   - If a quote exists, it appears below in large italic with a thin amber rule, followed by "— quoteFrom".
+  - **If a photo exists, it pops up with the note.** It's framed like a print with a thin off-white border, a soft drop shadow, and a slight seeded tilt of ±3°. On mobile it sits above the obstacle text; on desktop it sits beside it, in a two-column layout. It enters ~150 ms after the card with a gentle scale (0.92 → 1) plus a fade and a tiny settle rotation, like a photo being laid on a table. Load the thumbnail first, then swap to the full image. **Tap the photo to open a full-screen lightbox** (pinch/scroll zoom is a nice-to-have; `Esc` or a tap closes it). Use `object-fit: contain` and never crop important content.
   - A small closing line picked at random from about 10 lines you write yourself, e.g. *"You already survived this. You can survive today."*
 - Buttons: **Another one** (never repeats the previous cookie when 2 or more exist; it plays a quick swap animation), **Edit**, and **Back to work**.
 - With 0 cookies, show a firm but kind message and an "Add your first cookie" button instead.
 
 ### 4. Browse, search, edit, delete
-- **"All cookies"** opens a full-height panel (a slide-over on desktop) listing every cookie as a card: a mini rendering of that cookie's own procedural art, the date and age labels, the category chip, a 3-line clamp of the obstacle, and a quote indicator.
+- **"All cookies"** opens a full-height panel (a slide-over on desktop) listing every cookie as a card: a mini rendering of that cookie's own procedural art (or the **photo thumbnail**, if it has one, with the cookie art as a small badge), the date and age labels, the category chip, a 3-line clamp of the obstacle, and a quote indicator.
 - **Search** across the obstacle, quote, quoteFrom and category, case-insensitive and debounced. The `/` key focuses search.
 - **Filter** by category chips (multi-select), and **sort** by newest, oldest, or random (using the resolved start date).
 - Tapping a card opens the reveal card.
@@ -187,8 +200,8 @@ If you can render the page (e.g. with a headless browser), take screenshots of t
 ### 5. Settings, backup & data
 - Opened from the gear in the header:
   - **Birthday:** a date input (default `1998-03-27`) with a note that age-based cookies recalculate from it.
-  - **Export backup** downloads `cookie-jar-backup-YYYY-MM-DD.json` with `{ app: "cookie-jar", version: 1, exportedAt, settings, cookies }`.
-  - **Import backup** uses a file picker. Validate the shape and each cookie's fields, including every `when` kind, and skip invalid entries. **Merge by id**: when ids collide, the newer `updatedAt` wins. Before writing anything, show a summary such as "Import 40 cookies (12 new, 3 updated, 1 skipped)?" Also ask whether to apply the backup's birthday if it differs.
+  - **Export backup** downloads `cookie-jar-backup-YYYY-MM-DD.json` with `{ app: "cookie-jar", version: 1, exportedAt, settings, cookies, photos }`. `photos` maps each cookie id to `{ full, thumb }` as base64 data URLs. Include photos by default, with an "Include photos" toggle that shows the estimated file size.
+  - **Import backup** uses a file picker. Validate the shape and each cookie's fields, including every `when` kind, and skip invalid entries. Restore photos into IndexedDB. **Merge by id**: when ids collide, the newer `updatedAt` wins. Before writing anything, show a summary such as "Import 40 cookies (12 new, 3 updated, 1 skipped)?" Also ask whether to apply the backup's birthday if it differs.
   - **Erase everything** is a danger action behind a confirm dialog that requires typing `ERASE`.
   - The menu shows a note that data lives only on this device and browser, and nudges the user to export. It also shows the last export date.
   - A list of keyboard shortcuts.
@@ -217,10 +230,10 @@ If you can render the page (e.g. with a headless browser), take screenshots of t
 2. **+** → type an obstacle → Save plays the full banking animation, and the counter rolls up. After a reload the cookie sits in the same spot and looks identical.
 3. An **Age** cookie from 10 months to 5 years, with birthday 27 Mar 1998, shows **"JAN 1999 – MAR 2003 · age 10 mo – 5 yrs"**, sorts by Jan 1999, and recalculates when the birthday changes.
 4. A **Year** cookie (2015–2017) and an **Exact day** cookie both display and sort correctly alongside it.
-5. A cookie with a patient quote shows the quote beautifully on the reveal card.
+5. A cookie with a patient quote **and a photo** shows both beautifully on the reveal card. The photo pops in with the note, opens in the lightbox, and is upright (EXIF honoured). It survives a reload.
 6. Reach in plays the glow, rise and morph sequence, and "Another one" never repeats back to back.
 7. Search, filters, edit (including changing the date kind), delete with re-settle, and undo all work.
-8. Export → Erase → Import restores everything exactly, and importing twice creates no duplicates.
+8. Export → Erase → Import restores everything exactly, **photos included**, and importing twice creates no duplicates. Deleting a cookie and letting the undo window expire removes its photo from IndexedDB.
 9. The jar art passes the art QA loop at 0, 1, 7, 30 and 90 cookies. Reduced-motion mode has no movement-heavy animation.
 10. No real person is named or quoted anywhere in the app.
 
