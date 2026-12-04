@@ -16,7 +16,7 @@ The app must make **adding** a cookie fast and **reaching in** for one powerful.
 
 ## Hard technical constraints
 
-- **One file: `index.html`**, with all CSS in a `<style>` tag and all JS in a `<script>` tag. Use vanilla JS (ES2020+) only: no frameworks, no build step, no CDN, no external fonts or images. The app runs as a **published Claude artifact** (the primary target), and it must also work opened straight from disk (`file://`) in **local mode** (see Storage).
+- **One file: `index.html`**, with all CSS in a `<style>` tag and all JS in a `<script>` tag. Use vanilla JS (ES2020+) only: no frameworks, no build step, no CDN, no external images. The one external resource allowed is the **Oswald** font from Google Fonts (the artifact CSP permits it), always with a system fallback stack. The app runs as a **published Claude artifact** (the primary target), and it must also work opened straight from disk (`file://`) in **local mode** (see Storage).
 - Draw every graphic (jar, cookies, icons) with **inline SVG and/or CSS**. Raster images are not allowed in the app's own art. The only raster images are the user's photos.
 - No `alert()` / `confirm()` / `prompt()`. Use in-app dialogs and toasts.
 - The console must stay clean: no errors or warnings.
@@ -36,9 +36,11 @@ capabilities: { db: {}, user: {}, assets: {}, downloads: true }
 - Permission prompts and errors arrive on the **first call**, not from `use()`, so wrap every call in try/catch and show a calm toast on failure.
 
 ### Where data lives
-- **Private per-person path:** `const uid = await user.id()`. All data lives in the collection `data/users/<uid>`, which is private to that person, so if the link is ever shared, each visitor gets their own empty jar.
-  - Cookie docs: `db.collection("data/users/" + uid).doc("cookie_" + cookie.id)` → the cookie object plus `type: "cookie"`.
-  - The settings doc: `db.collection("data/users/" + uid).doc("settings")` → `{ type: "settings", birthday, lang, lastExportAt }`.
+- **The owner's jar:** if `await user.isOwner()`, all data lives in the collection **`jar`**, declared owner-only: `{ db: { rules: [{ path: "jar", read: "owner", write: "owner" }] }, user: {}, assets: {}, downloads: true }`. Being a named collection, Claude can also seed it or edit it later with the db tools.
+- **Anyone else** (if the link is ever shared) gets a private jar of their own in `data/users/<uid>` (`const uid = await user.id()`), so visitors never see the owner's cookies.
+  - Cookie docs: `col.doc("c_" + cookie.id)` → the cookie object plus `type: "cookie"`.
+  - The settings doc: `col.doc("settings")` → `{ type: "settings", birthday, lang, lastExportAt }`.
+- Cache the last snapshot in localStorage (tagged with whose jar it is) and render it immediately on the next visit, before the live data arrives.
 - **Live sync:** subscribe **once** with `onSnapshot` on the collection (never inside render) and update state from the snapshots, so a cookie added on the phone appears on the laptop. Use a 10 s loading timer that's cleared on the first data or an error; never reload the page.
 - **Writes:** write only when something actually changed, one write at a time per doc (queue them if needed). Update the UI optimistically, and roll back with a toast if a write fails.
 - **Never seed data in code.** An empty db means the empty state.
@@ -68,7 +70,7 @@ The birthday drives every age-based calculation. If the user changes it, every a
 {
   id: string,          // crypto.randomUUID(), with a fallback
   obstacle: string,    // REQUIRED: the obstacle I overcame, in my own words (multi-line)
-  when: When,          // see "Flexible dates" below
+  when: When | null,   // see "Flexible dates" below; null = "no date yet"
   category: string,    // one tag
   quote: string,       // OPTIONAL: words from someone else, e.g. a grateful message from a patient
   quoteFrom: string,   // OPTIONAL: who said it, e.g. "Patient, 72", "Mom", "Coach"
@@ -81,7 +83,7 @@ The birthday drives every age-based calculation. If the user changes it, every a
 
 ### Flexible dates (`When`)
 
-Many cookies are past wins that don't have an exact date. Support three kinds:
+Many cookies are past wins that don't have an exact date, and some have no date at all yet (the user adds dates later while going through an old list). Support three kinds plus **no date** (`when: null`):
 
 ```js
 // 1. Exact day
@@ -111,14 +113,16 @@ Write one pure helper, `resolveWhen(when, birthday) → { start: Date, end: Date
 
 Format ages naturally: `10 mo`, `1 yr 4 mo`, `5 yrs`. "How long ago" is measured from the period's **end**, e.g. "21 years ago".
 
-**Input UI** inside the add/edit sheet: a segmented control **[ Exact day | Year | Age ]**.
+An undated cookie shows **"No date yet"** (muted) instead of a date, and gets no age label.
+
+**Input UI** inside the add/edit sheet: a segmented control **[ Day | Year | Age | No date ]**.
 - **Exact day:** a date input that defaults to today.
 - **Year:** a "From" year input and an optional "To" year input (number inputs or steppers).
 - **Age:** "From" is a number plus a **months / years** unit toggle. "To" is optional and works the same way. There's a "+ Add end" link to make it a range.
 - Below the inputs, show a **live preview line** that resolves the entry as you type, e.g. *"Jan 1999 – Mar 2003 · you were 10 months to 5 years old."*
 - **Validation** is shown inline: the end can't be before the start, no date can be before the birthday or in the future, and the age fields must be whole numbers with months from 0 to 11 (or let months exceed 11 and normalize them).
 
-**Sorting** for the list and the jar order uses the resolved `start`, with `createdAt` as the tie-breaker.
+**Sorting** in the list (Newest / Oldest) uses the resolved `start`, with `createdAt` as the tie-breaker and undated cookies last; there are also "Recently added" and "Random" sorts, and a **"No date (n)"** filter chip so the user can find the cookies still waiting for a date. **The jar's pile order is `createdAt`** (then id), so adding a date never reshuffles the jar.
 
 ### Photo (optional, one per cookie)
 
@@ -152,16 +156,17 @@ Treat the jar as a crafted illustration, not a UI widget. Build it as one layere
 ### Cookies
 Each cookie is generated **procedurally and deterministically from its id** (use a seeded PRNG such as mulberry32 seeded from a hash of the id), so every cookie is unique but identical on every reload:
 - **Shape:** an organic, slightly irregular outline: 14–18 points around a circle, with the radius perturbed ±6%, smoothed into a closed Catmull-Rom/Bézier path. Size varies ±12%.
-- **Baking:** a radial gradient with a paler, golden centre and darker, browned edges. Add a thin, darker rim stroke, and tint it by category: the same "baked" family with a shifted hue.
+- **Baking:** a radial gradient with a paler, golden centre and darker, browned edges, a lumpy surface (several soft lighter and darker blobs), a soft top-left highlight and a thin, darker rim stroke.
+- **Each category is a different cookie recipe**, so the jar reads as real cookies, never beans or pebbles: Study = classic chocolate chip (golden brown, dark chunks), Patients = honey-butter (pale gold, milk-chocolate chunks, sugar sparkle), Mind = oatmeal raisin (beige, oat flakes, raisins), Work = double chocolate (cocoa dough, white chips), Life = ginger crinkle (reddish brown, white sugar cracks), Body = peanut butter (tan, fork-mark crosshatch). Custom categories get one of a few extra recipes, picked by hashing the name.
 - **Surface:** 2–4 subtle **crack lines** (short, slightly curved, low-contrast) and a few tiny speckles or crumbs.
-- **Chocolate chunks:** 3–7 irregular polygon chunks in deep brown/near-black, each with a tiny highlight on one edge so they look glossy. A few sit partly off the edge.
-- **Perspective:** cookies in a jar lie at different angles, so render each one with a seeded tilt (`scaleY` between 0.35 and 1.0) plus a rotation. Disc-like cookies seen edge-on get a visible **thickness band** (a darker side strip below the top face).
+- **Chunks:** chunky, rounded irregular blobs with a contact shadow, a lighter facet and a glossy dot. A few sit partly off the edge.
+- **Perspective:** most cookies lie nearly flat (tilt `scaleY` ≈ 0.27–0.52, rotation ±15°); about a third lean against their neighbours (0.56–0.92, ±34°). Every cookie shows its **thickness band** (a side strip under the face, shaded with a horizontal gradient).
 - **Self-shadow:** a soft dark offset shape under each cookie, so the pile has depth.
 - Build each cookie once as a `<symbol>` or cached `<g>` and reuse it, for performance.
 
 ### The pile (stacking)
-- Compute positions with a small **deterministic drop simulation**. Process cookies in jar order. For each one, pick a seeded x within the interior, "drop" it from the top, and settle it where it first rests on the floor or on previously placed cookies (use circle or ellipse collision, and roll it slightly toward the lower side, like gravel settling). The result should look like a natural heap that's higher in the middle and fills toward the shoulders. It must **never** look like a grid.
-- Above roughly 80 cookies the jar is visually full. Keep the jar looking full, and let the counter carry the real number.
+- Compute positions with a small **deterministic drop simulation**. Process cookies in jar order. For each one, try three seeded x positions across the interior, "drop" it, roll it toward the lower side until it rests (ellipse collision, slightly smaller than the silhouette so neighbours overlap in depth), and keep the deepest of the three. The result fills the jar in nearly level, poured layers with a slightly uneven top, like a real cookie jar. It must **never** look like a grid or a tall peak.
+- When the jar is full, shrink all cookies a little at a time (down to about 58% size) so every cookie stays visible; only beyond that does the counter carry the rest.
 - **Empty jar:** a few tiny crumbs on the bottom, so it looks waiting, not broken.
 - When cookies are deleted or the order changes, the remaining cookies **re-settle** with a short animated fall into their new positions.
 
@@ -249,8 +254,10 @@ If you can render the page (e.g. with a headless browser), take screenshots of t
 
 ## Visual design: dark & gritty
 
-- **Palette:** background `#0a0a0a`, surfaces `#141414` / `#1c1c1c`, borders `#2a2a2a`, text `#f2efe9`, muted text `#9a958c`, **accent amber `#f5a524`** (used sparingly: the FAB, primary buttons, highlights), danger `#e5484d`. Use baked category dough tints, e.g. Patients = honey gold, Body = deep caramel, Mind = toasted oat with a cool cast, Work = dark rye, Study = matcha-shortbread, Life = terracotta gingerbread. They must stay distinguishable but all look like real cookies.
-- **Type:** headings in a condensed heavy system stack (`"Impact", "Haettenschweiler", "Arial Narrow Bold", "Oswald", sans-serif`), uppercase with slight letter-spacing. Body text in `system-ui`.
+- **Palette:** background `#0a0a0a`, surfaces `#141414` / `#1c1c1c`, borders `#2a2a2a`, text `#f2efe9`, muted text `#9a958c`, **accent amber `#f5a524`** (used sparingly: the FAB, primary buttons, highlights), danger `#e5484d`. Category colours come from the cookie recipes above (honey gold, cocoa, oat, ginger…); give each category a small coloured dot in chips.
+- **Type:** headings and labels in **Oswald** 500–700 (fallback `"Impact", "Haettenschweiler", "Arial Narrow Bold", sans-serif`), uppercase with slight letter-spacing. Body text in `system-ui`; quotes in a serif italic.
+- **Toasts** appear at the top of the screen (the main actions live at the bottom). A modal `<dialog>` makes everything outside it inert, so the toast container must move into whichever dialog is on top, or an "Undo" toast shown over the list can't be clicked.
+- **Czech dates:** day labels as `4. 12. 2026`; month labels with full month names (`LEDEN 1999 – BŘEZEN 2003`), lower-cased in running text (`Leden 1999 – březen 2003 · bylo ti 10 měsíců až 5 let`).
 - **Texture:** a very subtle film-grain overlay (an inline SVG `feTurbulence` filter) at low opacity across the background.
 - **Tone of copy:** direct, earned, no-nonsense. It encourages and never sounds cutesy. Use one or two tasteful emoji at most. **No real names or quotes.**
 - **Responsive:** mobile-first, perfect at 360px wide, and it scales up nicely to desktop (centred, max content width of about 720px).
@@ -278,6 +285,7 @@ If you can render the page (e.g. with a headless browser), take screenshots of t
 9. The jar art passes the art QA loop at 0, 1, 7, 30 and 90 cookies. Reduced-motion mode has no movement-heavy animation.
 10. No real person is named or quoted anywhere in the app.
 11. The EN ↔ CS toggle switches every string, date, age and plural instantly (e.g. "5 SUŠENEK", "před 21 lety"), and the choice persists across devices.
-12. When a capability is `null` (signed out, or a viewer without asset rights), the app degrades gracefully: the photo UI is hidden and there are no errors.
+12. When a capability is `null` (signed out, or a viewer without asset rights), the app degrades gracefully: the photo UI is hidden, Export is hidden when `downloads` is unavailable, and there are no errors.
+13. Cookies with **no date** save, show "No date yet", sort last, and can be filtered with the "No date" chip; giving one a date later does not move it in the jar.
 
 Deliver the complete `index.html`, with no placeholders, TODOs, or "rest of the code here".
