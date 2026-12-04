@@ -16,18 +16,46 @@ The app must make **adding** a cookie fast and **reaching in** for one powerful.
 
 ## Hard technical constraints
 
-- **One file: `index.html`**, with all CSS in a `<style>` tag and all JS in a `<script>` tag. Use vanilla JS (ES2020+) only: no frameworks, no build step, no CDN, no external fonts, images or network requests of any kind. It must work offline when opened straight from disk (`file://`).
+- **One file: `index.html`**, with all CSS in a `<style>` tag and all JS in a `<script>` tag. Use vanilla JS (ES2020+) only: no frameworks, no build step, no CDN, no external fonts or images. The app runs as a **published Claude artifact** (the primary target), and it must also work opened straight from disk (`file://`) in **local mode** (see Storage).
 - Draw every graphic (jar, cookies, icons) with **inline SVG and/or CSS**. Raster images are not allowed in the app's own art. The only raster images are the user's photos.
-- Persist cookie text and settings in **`localStorage`** under the key `cookieJar.v1`, stored as `{ version: 1, settings: {...}, cookies: [...] }`. Wrap every read and write in try/catch. If the stored data is corrupt, don't crash: show a toast and start empty, and keep the bad raw string under `cookieJar.v1.corrupt`.
-- Persist **photos in IndexedDB** (database `cookieJar`, object store `photos`, keyed by cookie id), because localStorage is too small for images. If IndexedDB is unavailable, keep photos in memory for the session and show a one-time warning that photos won't persist.
 - No `alert()` / `confirm()` / `prompt()`. Use in-app dialogs and toasts.
 - The console must stay clean: no errors or warnings.
+
+## Storage: synced to the user's Claude account
+
+The app is published as a Claude artifact and uses the artifact runtime's capabilities. The page declares:
+
+```js
+capabilities: { db: {}, user: {}, assets: {}, downloads: true }
+```
+
+### Runtime rules (follow exactly)
+- Get each capability with `const db = await claude.use("db")`, and likewise for `"user"`, `"assets"` and `"downloads"`. Each one resolves to its namespace, **or `null`** when it's unavailable (signed out, not granted, opened from disk, or no answer within 10 s). **Always branch on `null`.** Never read `window.claude.db` or similar members, since only `claude.use` exists. If `window.claude` itself is undefined (opened from disk), treat every capability as `null`.
+- **Render the UI immediately** from a local cache, then light up sync when `use()` resolves. It resolves later, never during the script's first run.
+- The resolved namespaces are frozen: keep the reference and call it, and never assign to it or patch it.
+- Permission prompts and errors arrive on the **first call**, not from `use()`, so wrap every call in try/catch and show a calm toast on failure.
+
+### Where data lives
+- **Private per-person path:** `const uid = await user.id()`. All data lives in the collection `data/users/<uid>`, which is private to that person, so if the link is ever shared, each visitor gets their own empty jar.
+  - Cookie docs: `db.collection("data/users/" + uid).doc("cookie_" + cookie.id)` → the cookie object plus `type: "cookie"`.
+  - The settings doc: `db.collection("data/users/" + uid).doc("settings")` → `{ type: "settings", birthday, lang, lastExportAt }`.
+- **Live sync:** subscribe **once** with `onSnapshot` on the collection (never inside render) and update state from the snapshots, so a cookie added on the phone appears on the laptop. Use a 10 s loading timer that's cleared on the first data or an error; never reload the page.
+- **Writes:** write only when something actually changed, one write at a time per doc (queue them if needed). Update the UI optimistically, and roll back with a toast if a write fails.
+- **Never seed data in code.** An empty db means the empty state.
+- **Photos** use `assets`: `assets.upload(blob)` → `{ id, url }`. Store the asset **id** on the cookie doc (`photoId`, `thumbId`) and render images from `"/_blob/" + id`. Only Editors and up get `assets`, so if `use("assets")` is `null`, hide the photo UI. Call `assets.delete(id)` only when the user deliberately deletes a photo or a cookie (after the undo window).
+- **User content is never markup:** set it with `textContent` only.
+
+### Local mode (fallback)
+If `db` is `null`, run fully on **`localStorage`** (key `cookieJar.v1`, holding `{ version: 1, settings, cookies }`) with photos in **IndexedDB** (database `cookieJar`, store `photos`). Wrap every read and write in try/catch, and keep corrupt data under `cookieJar.v1.corrupt` instead of crashing. Show a small, unobtrusive **"Local only: not syncing"** pill in the header. If local cookies exist and `db` later becomes available, offer once to **"Move N cookies to your account"**. This merges by id, uploads their photos to `assets`, and clears the local copy only after every write succeeds.
+
+Keep a local cache of the last synced state in `localStorage`, so the jar renders instantly on open, before sync resolves.
 
 ## Settings
 
 ```js
 settings: {
   birthday: "1998-03-27",   // default value; editable in the settings menu
+  lang: "en" | "cs",        // UI language; see "Languages"
   lastExportAt: number | null
 }
 ```
@@ -44,7 +72,8 @@ The birthday drives every age-based calculation. If the user changes it, every a
   category: string,    // one tag
   quote: string,       // OPTIONAL: words from someone else, e.g. a grateful message from a patient
   quoteFrom: string,   // OPTIONAL: who said it, e.g. "Patient, 72", "Mom", "Coach"
-  hasPhoto: boolean,   // OPTIONAL: true when a photo exists in IndexedDB under this id
+  photoId: string,     // OPTIONAL: asset id of the full photo (in local mode, the IndexedDB key)
+  thumbId: string,     // OPTIONAL: asset id of the thumbnail
   createdAt: number,   // epoch ms
   updatedAt: number
 }
@@ -96,11 +125,12 @@ Format ages naturally: `10 mo`, `1 yr 4 mo`, `5 yrs`. "How long ago" is measured
 A cookie can carry one photo: a thank-you card, a finish line, a hospital bracelet, a before/after.
 
 - **Adding:** a "📷 Add photo" tile in the add/edit sheet uses `<input type="file" accept="image/*">`, which on phones offers the camera or the library. Show a preview with **Replace** and **Remove** actions.
-- **Processing (client-side, before saving):** decode with `createImageBitmap(file, { imageOrientation: "from-image" })` (falling back to an `<img>`), so phone photos are never sideways. Downscale to **max 1600px** on the long edge and encode as **WebP at 0.82** (JPEG if WebP isn't supported). Also generate a **thumbnail at 320px**. Store `{ id, full: Blob, thumb: Blob, width, height, type }`. Reject files that aren't images and show a friendly inline error. Show a small spinner while processing.
-- **Storage hygiene:** deleting a cookie deletes its photo, but only after the undo window expires (undo restores both). Erase everything clears the photo store too. Call `navigator.storage.persist()` once after the first photo is saved. Settings shows storage used via `navigator.storage.estimate()`.
+- **Processing (client-side, before saving):** decode with `createImageBitmap(file, { imageOrientation: "from-image" })` (falling back to an `<img>`), so phone photos are never sideways. Downscale to **max 1600px** on the long edge and encode as **WebP at 0.82** (JPEG if WebP isn't supported). Also generate a **thumbnail at 320px**. Upload both blobs with `assets.upload` and save their ids on the cookie (in local mode, store `{ id, full, thumb, width, height }` in IndexedDB). Reject files that aren't images and show a friendly inline error. Show a small spinner while processing.
+- **Storage hygiene:** deleting a cookie deletes its photo assets, but only after the undo window expires (undo restores both). Replacing a photo deletes the old assets after the save succeeds. Erase everything deletes every photo asset too. Settings shows storage used (`assets.list()` → `usage` when synced, `navigator.storage.estimate()` in local mode).
+- **Privacy note in the sheet**, in small text: *"Tip: leave out patients' names and faces."*
 - Revoke every `URL.createObjectURL` when its view closes, so memory doesn't leak.
 
-**Categories:** the presets are `Patients`, `Body`, `Mind`, `Work`, `Study`, `Life`. Each one has a distinct cookie dough tint that stays legible on dark backgrounds. The category input also accepts a **custom category**: a "+ New" chip that saves the new category and then offers it as a chip from then on. Derive the list of custom categories from the existing cookies.
+**Categories:** the presets are `Patients`, `Body`, `Mind`, `Work`, `Study`, `Life`, stored by stable keys (`patients`, `body`, `mind`, `work`, `study`, `life`) and shown with their translated labels. Each one has a distinct cookie dough tint that stays legible on dark backgrounds. The category input also accepts a **custom category**: a "+ New" chip that saves the new category and then offers it as a chip from then on. Derive the list of custom categories from the existing cookies.
 
 ## The jar: art direction (most important section)
 
@@ -200,11 +230,22 @@ If you can render the page (e.g. with a headless browser), take screenshots of t
 ### 5. Settings, backup & data
 - Opened from the gear in the header:
   - **Birthday:** a date input (default `1998-03-27`) with a note that age-based cookies recalculate from it.
-  - **Export backup** downloads `cookie-jar-backup-YYYY-MM-DD.json` with `{ app: "cookie-jar", version: 1, exportedAt, settings, cookies, photos }`. `photos` maps each cookie id to `{ full, thumb }` as base64 data URLs. Include photos by default, with an "Include photos" toggle that shows the estimated file size.
-  - **Import backup** uses a file picker. Validate the shape and each cookie's fields, including every `when` kind, and skip invalid entries. Restore photos into IndexedDB. **Merge by id**: when ids collide, the newer `updatedAt` wins. Before writing anything, show a summary such as "Import 40 cookies (12 new, 3 updated, 1 skipped)?" Also ask whether to apply the backup's birthday if it differs.
+  - **Export backup** saves the file through `downloads.save({ filename, data })` when available (handle a declined save gracefully), and otherwise through a normal `<a download>` link. It downloads `cookie-jar-backup-YYYY-MM-DD.json` with `{ app: "cookie-jar", version: 1, exportedAt, settings, cookies, photos }`. `photos` maps each cookie id to `{ full, thumb }` as base64 data URLs, fetched from `/_blob/<id>` or read from IndexedDB. Include photos by default, with an "Include photos" toggle that shows the estimated file size.
+  - **Import backup** uses a file picker. Validate the shape and each cookie's fields, including every `when` kind, and skip invalid entries. Restore photos by re-uploading them to `assets` (or into IndexedDB in local mode). **Merge by id**: when ids collide, the newer `updatedAt` wins. Before writing anything, show a summary such as "Import 40 cookies (12 new, 3 updated, 1 skipped)?" Also ask whether to apply the backup's birthday if it differs.
   - **Erase everything** is a danger action behind a confirm dialog that requires typing `ERASE`.
-  - The menu shows a note that data lives only on this device and browser, and nudges the user to export. It also shows the last export date.
+  - **Sync status:** "Synced to your Claude account" or "Local only on this device", plus the last export date and a gentle nudge to export now and then.
+  - **Language:** an EN / CS segmented toggle.
   - A list of keyboard shortcuts.
+
+## Languages: English + Czech
+
+- The whole UI is available in **English** and **Czech**, switched with an **EN / CS** toggle in settings (also reachable from a small pill in the header). The choice is saved in `settings.lang`. On first run, default to Czech if `navigator.language` starts with `cs`, otherwise English.
+- Put all strings in one `I18N = { en: {...}, cs: {...} }` dictionary with a `t(key, params)` helper. No hard-coded UI text anywhere else. Switching languages re-renders instantly, without a reload.
+- The Czech must be **natural, idiomatic Czech written by a native-level copywriter**, not a literal translation, in the same direct, gritty tone (use the informal *ty*). Examples: "Ulož do sklenice", "Sáhni do sklenice", "Ještě jednu", "Zpátky do práce", "Uloženo. Tohle ti už nikdo nevezme." Write the ~10 closing lines separately in each language, so neither set is a translation of the other.
+- **Plurals:** use `Intl.PluralRules`. Czech needs one/few/many, e.g. "1 SUŠENKA / 3 SUŠENKY / 5 SUŠENEK", "1 rok / 2 roky / 5 let", "1 měsíc / 2 měsíce / 5 měsíců".
+- **Dates and ages** are localized with `Intl.DateTimeFormat` and `Intl.RelativeTimeFormat`, e.g. EN `JAN 1999 – MAR 2003 · age 10 mo – 5 yrs · 21 years ago`; CS `LED 1999 – BŘE 2003 · věk 10 měs. – 5 let · před 21 lety`. Czech short month names must be correct, not cut-off Intl output (provide your own table: LED, ÚNO, BŘE, DUB, KVĚ, ČVN, ČVC, SRP, ZÁŘ, ŘÍJ, LIS, PRO).
+- The brand name **COOKIE JAR** stays the same in both languages. The user's own content (obstacles, quotes, categories) is never translated. The preset category **labels** are translated (Pacienti, Tělo, Mysl, Práce, Studium, Život), but they're stored by a stable key (`patients`, `body`, …).
+- Set `<html lang>` to match the current language.
 
 ## Visual design: dark & gritty
 
@@ -226,15 +267,17 @@ If you can render the page (e.g. with a headless browser), take screenshots of t
 
 ## Acceptance checklist (verify before finishing)
 
-1. Opening `index.html` from disk with no network works, with zero console errors.
+1. As a published artifact, a cookie added on one device appears on another, through live sync. Opened from disk, the app runs in local mode, shows the "Local only" pill, and has zero console errors in both modes.
 2. **+** → type an obstacle → Save plays the full banking animation, and the counter rolls up. After a reload the cookie sits in the same spot and looks identical.
 3. An **Age** cookie from 10 months to 5 years, with birthday 27 Mar 1998, shows **"JAN 1999 – MAR 2003 · age 10 mo – 5 yrs"**, sorts by Jan 1999, and recalculates when the birthday changes.
 4. A **Year** cookie (2015–2017) and an **Exact day** cookie both display and sort correctly alongside it.
 5. A cookie with a patient quote **and a photo** shows both beautifully on the reveal card. The photo pops in with the note, opens in the lightbox, and is upright (EXIF honoured). It survives a reload.
 6. Reach in plays the glow, rise and morph sequence, and "Another one" never repeats back to back.
 7. Search, filters, edit (including changing the date kind), delete with re-settle, and undo all work.
-8. Export → Erase → Import restores everything exactly, **photos included**, and importing twice creates no duplicates. Deleting a cookie and letting the undo window expire removes its photo from IndexedDB.
+8. Export → Erase → Import restores everything exactly, **photos included**, and importing twice creates no duplicates. Deleting a cookie and letting the undo window expire removes its photo assets.
 9. The jar art passes the art QA loop at 0, 1, 7, 30 and 90 cookies. Reduced-motion mode has no movement-heavy animation.
 10. No real person is named or quoted anywhere in the app.
+11. The EN ↔ CS toggle switches every string, date, age and plural instantly (e.g. "5 SUŠENEK", "před 21 lety"), and the choice persists across devices.
+12. When a capability is `null` (signed out, or a viewer without asset rights), the app degrades gracefully: the photo UI is hidden and there are no errors.
 
 Deliver the complete `index.html`, with no placeholders, TODOs, or "rest of the code here".
