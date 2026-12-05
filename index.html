@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="color-scheme" content="dark light">
 <meta name="theme-color" content="#0a0a0a" media="(prefers-color-scheme: dark)">
-<meta name="theme-color" content="#e8e2d7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
 <title>Cookie Jar</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -43,24 +43,24 @@
   --sl:env(safe-area-inset-left,0px);--sr:env(safe-area-inset-right,0px);
   --grain:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .7 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
 }
-/* Light: daylight on a bone-paper workbench. Same amber, darkened wherever it is text so it stays readable. */
+/* Light: plain white, to sit flush with the white app bar around the page. Same amber, darkened wherever it is text. */
 @media (prefers-color-scheme:light){
   :root{
     color-scheme:light;
-    --bg:#e8e2d7;--bg-grad:radial-gradient(110% 65% at 50% 40%,#f8f3ea 0%,#ede7dc 48%,#e3dccf 78%);
-    --s2:#f7f3ec;--line:#d6cdbf;--line2:#c3b8a6;
+    --bg:#fff;--bg-grad:linear-gradient(#fff,#fff);
+    --s2:#fff;--line:#e6e2dc;--line2:#d2ccc3;
     --ink:#1c1915;--ink2:#3d372f;--lbl:#3a332b;--mute:#625b51;--mute2:#6f685e;--ph:#8a8174;
     --amber-ink:#8d4f00;--err:#b3262d;--preview:#8a5300;
-    --hover:#efe9df;--ghost-hover:rgba(60,40,10,.05);--ibtn:rgba(250,247,241,.85);--ibtn-hover:#fffdf9;
-    --field:#fffdf9;--well:#f1ece3;--panel:#f7f3ec;--foot:#efe9df;--side:#f4f0e8;--grab:#cfc5b5;
-    --card:#fcfaf6;--card-line:#e0d8cb;--card-hover:#c6b9a5;--sel:#fff;--sel-line:#cdbfa9;--chip-on:#fbe7c0;--tint:rgba(60,40,10,.045);
+    --hover:#f6f4f1;--ghost-hover:#f6f4f1;--ibtn:#fff;--ibtn-hover:#f6f4f1;
+    --field:#fff;--well:#f6f5f2;--panel:#fff;--foot:#faf9f7;--side:#fff;--grab:#d6d2cc;
+    --card:#fff;--card-line:#e8e4de;--card-hover:#cdc6bb;--sel:#fff;--sel-line:#d2c8b8;--chip-on:#fdf0d4;--tint:rgba(60,40,10,.045);
     --pill-line:#dcc08a;--pill-ink:#7a4a06;--pill-bg:rgba(255,250,240,.8);
     --dz-bg:#fbeaea;--dz-line:#e3aaac;--dz-ink:#a3191f;--dz-hover:#f7dede;
-    --ph-line:#bdb29f;--ph-bg:#faf7f1;--ph-ink:#3a342c;--ph-hover:#8f8471;
-    --kbd:#fcfaf6;--kbd-line:#c9bfae;--toast:#fffdf8;--toast-line:#d9cfbf;
-    --backdrop:rgba(40,30,18,.4);--sh:rgba(60,42,18,.2);--sh2:rgba(60,42,18,.18);
-    --rv-base:#ece6db;--rv-glow:rgba(245,165,36,.2);--rv-card:#fcfaf5;--rv-line:#e2d9cb;--rv-ob:#1c1915;--rv-q:#2f2820;--rv-close:#6b6257;--rv-fade:236,230,219;
-    --print:#fffdf8;--grain-op:.07;--grain-blend:multiply;
+    --ph-line:#c9c1b4;--ph-bg:#fafaf8;--ph-ink:#3a342c;--ph-hover:#8f8471;
+    --kbd:#fff;--kbd-line:#d2ccc3;--toast:#fff;--toast-line:#e2ddd5;
+    --backdrop:rgba(20,16,10,.35);--sh:rgba(40,30,15,.14);--sh2:rgba(40,30,15,.12);
+    --rv-base:#fff;--rv-glow:rgba(245,165,36,0);--rv-card:#fff;--rv-line:#e8e4de;--rv-ob:#1c1915;--rv-q:#2f2820;--rv-close:#6b6257;--rv-fade:255,255,255;
+    --print:#fff;--grain-op:0;--grain-blend:multiply;
     --grain:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .2 0 0 0 0 .14 0 0 0 0 .06 0 0 0 .8 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
   }
 }
@@ -185,7 +185,7 @@ input[type=date]{-webkit-appearance:none;appearance:none}
 .err:empty{display:none}
 .preview{margin:12px 0 0;color:var(--preview);font-size:14px;line-height:1.4}
 .preview:empty{display:none}
-.seg{display:flex;background:var(--field);border:1px solid var(--line2);border-radius:12px;padding:3px;gap:3px}
+.seg{display:flex;background:var(--well);border:1px solid var(--line2);border-radius:12px;padding:3px;gap:3px}
 .seg button{flex:1;min-height:42px;border:0;border-radius:9px;background:transparent;color:var(--mute);font:600 13px/1 var(--head);letter-spacing:.09em;text-transform:uppercase;cursor:pointer;padding:0 4px}
 .seg button[aria-checked="true"]{background:var(--sel);color:var(--ink);box-shadow:inset 0 0 0 1px var(--sel-line)}
 .seg.sm button{min-height:40px;font-size:12px}
@@ -329,7 +329,7 @@ kbd{display:inline-grid;place-items:center;min-width:30px;height:28px;padding:0 
 
 /* jar glass in daylight: edges read darker than the room, the base is thick green glass, shadows are warm and soft */
 @media (prefers-color-scheme:light){
-  #jarSvg .glow{fill-opacity:.85}
+  #jarSvg .glow{display:none}
   #jarSvg .j-contact{fill-opacity:.55}
   #gContact stop,#gShadow stop{stop-color:#2b1f10}
   #jarSvg .j-body{fill:#dfe8e4;fill-opacity:.42}
