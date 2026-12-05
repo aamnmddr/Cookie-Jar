@@ -214,7 +214,7 @@ If you can render the page (e.g. with a headless browser), take screenshots of t
 
 ### 3. Reach into the jar: the reveal card
 - Triggered by tapping the jar, the **"Reach in"** button, or the `R` key, using the reach-in animation above.
-- The full-screen card sits on a dark, grainy backdrop and shows:
+- The full-screen card sits on a grainy backdrop (near-black in dark, warm bone in light) and shows:
   - The main date label, the age label (e.g. "age 10 mo – 5 yrs"), "how long ago", and the category chip.
   - **The obstacle text, large (22–28px) and readable.**
   - If a quote exists, it appears below in large italic with a thin amber rule, followed by "— quoteFrom".
@@ -252,9 +252,13 @@ If you can render the page (e.g. with a headless browser), take screenshots of t
 - The brand name **COOKIE JAR** stays the same in both languages. The user's own content (obstacles, quotes, categories) is never translated. The preset category **labels** are translated (Pacienti, Tělo, Mysl, Práce, Studium, Život), but they're stored by a stable key (`patients`, `body`, …).
 - Set `<html lang>` to match the current language.
 
-## Visual design: dark & gritty
+## Visual design: gritty, light or dark by the system
 
-- **Palette:** background `#0a0a0a`, surfaces `#141414` / `#1c1c1c`, borders `#2a2a2a`, text `#f2efe9`, muted text `#9a958c`, **accent amber `#f5a524`** (used sparingly: the FAB, primary buttons, highlights), danger `#e5484d`. Category colours come from the cookie recipes above (honey gold, cocoa, oat, ginger…); give each category a small coloured dot in chips.
+- **Theme follows the system** (`prefers-color-scheme`), with no toggle. Every colour is a CSS custom property; the light theme only redefines the tokens inside `@media (prefers-color-scheme: light)`. Also set `<meta name="color-scheme" content="dark light">`, `color-scheme` on `:root` per theme (so date pickers and scrollbars match), and one `theme-color` meta per scheme.
+- **Dark palette:** background `#0a0a0a`, surfaces `#141414` / `#1c1c1c`, borders `#2a2a2a`, text `#f2efe9`, muted text `#a39e95`, **accent amber `#f5a524`** (used sparingly: the FAB, primary buttons, highlights), danger `#e5484d`.
+- **Light palette** (daylight on a bone-paper workbench, still gritty): background `#e8e2d7` with a paler warm centre, raised surfaces `#f7f3ec` / cards `#fcfaf6`, borders `#d6cdbf`, text `#1c1915`, muted text `#625b51`. Amber stays `#f5a524` as a fill (FAB, primary buttons), but amber **text** and the focus ring use a burnt amber `#8d4f00` so they pass 4.5:1. The grain overlay uses dark noise with `mix-blend-mode: multiply`. Shadows are warm brown and softer.
+- **The jar in light:** glass edges read darker than the room (grey-green outline and Fresnel edges), the base is thick green glass, the interior gets a faint cool tint, the contact shadow is warm and softer. The lid stays dark gunmetal. Cookies look the same in both themes. Done by giving the jar's parts classes and overriding `fill` / `stroke` / gradient `stop-color` in CSS, so the SVG markup is shared.
+- Category colours come from the cookie recipes above (honey gold, cocoa, oat, ginger…); give each category a small coloured dot in chips.
 - **Type:** headings and labels in **Oswald** 500–700 (fallback `"Impact", "Haettenschweiler", "Arial Narrow Bold", sans-serif`), uppercase with slight letter-spacing. Body text in `system-ui`; quotes in a serif italic.
 - **Toasts** appear at the top of the screen (the main actions live at the bottom). A modal `<dialog>` makes everything outside it inert, so the toast container must move into whichever dialog is on top, or an "Undo" toast shown over the list can't be clicked.
 - **Czech dates:** day labels as `4. 12. 2026`; month labels with full month names (`LEDEN 1999 – BŘEZEN 2003`), lower-cased in running text (`Leden 1999 – březen 2003 · bylo ti 10 měsíců až 5 let`).
@@ -287,5 +291,6 @@ If you can render the page (e.g. with a headless browser), take screenshots of t
 11. The EN ↔ CS toggle switches every string, date, age and plural instantly (e.g. "5 SUŠENEK", "před 21 lety"), and the choice persists across devices.
 12. When a capability is `null` (signed out, or a viewer without asset rights), the app degrades gracefully: the photo UI is hidden, Export is hidden when `downloads` is unavailable, and there are no errors.
 13. Cookies with **no date** save, show "No date yet", sort last, and can be filtered with the "No date" chip; giving one a date later does not move it in the jar.
+14. Switching the system between light and dark restyles the whole app live (no reload), including the jar, every dialog and the reveal card, with readable contrast in both.
 
 Deliver the complete `index.html`, with no placeholders, TODOs, or "rest of the code here".
