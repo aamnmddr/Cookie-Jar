@@ -292,5 +292,6 @@ If you can render the page (e.g. with a headless browser), take screenshots of t
 12. When a capability is `null` (signed out, or a viewer without asset rights), the app degrades gracefully: the photo UI is hidden, Export is hidden when `downloads` is unavailable, and there are no errors.
 13. Cookies with **no date** save, show "No date yet", sort last, and can be filtered with the "No date" chip; giving one a date later does not move it in the jar.
 14. Switching the system between light and dark restyles the whole app live (no reload), including the jar, every dialog and the reveal card, with readable contrast in both.
+15. A photo can be **dragged and dropped** (or pasted) onto the open add/edit sheet; dropping one on the main screen opens a new cookie with it. A dashed amber overlay shows while dragging, a non-image shows the "not an image" message, and a file dropped anywhere else is ignored, never opened by the browser in place of the app.
 
 Deliver the complete `index.html`, with no placeholders, TODOs, or "rest of the code here".
